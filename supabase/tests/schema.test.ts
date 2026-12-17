@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 
-const migration = ['20261021000000_shared_trips.sql', '20261022000000_join_by_name.sql', '20261023000000_settlements.sql', '20261024000000_extras.sql']
+const migration = ['20261021000000_shared_trips.sql', '20261022000000_join_by_name.sql', '20261023000000_settlements.sql', '20261024000000_extras.sql', '20261025000000_review_fixes.sql']
   .map((file) => readFileSync(fileURLToPath(new URL(`../migrations/${file}`, import.meta.url)), 'utf8'))
   .join('\n')
 
@@ -428,5 +428,46 @@ describe('receipt photos', () => {
     await expect(as(OWNER, `insert into storage.objects (bucket_id, name) values ('receipts', 'not-a-trip-folder/file')`)).rejects.toThrow()
     await as(OWNER, `delete from storage.objects where name = '${path}'`)
     expect(await as(OWNER, `select count(*)::int as n from storage.objects`)).toEqual([{ n: 0 }])
+  })
+})
+
+describe('review fixes', () => {
+  const TRIP8 = '10000000-0000-4000-8000-000000000008'
+  const T_OWNER = '20000000-0000-4000-8000-0000000000d1'
+  const T_FRIEND = '20000000-0000-4000-8000-0000000000d2'
+  const T_GUEST = '20000000-0000-4000-8000-0000000000d3'
+  const share = (id: string) => [{ travellerId: id, amount: 1000 }]
+  const expenseOn = (id: string, payer: string, shares: unknown) => `
+    insert into public.expenses (id, trip_id, description, date, original_amount_minor, original_currency,
+      exchange_rate, base_amount_minor, base_currency, category_id, category_name, payment_method,
+      payer_traveller_id, split_mode, shares)
+    values ('${id}', '${TRIP8}', 'Taxi', '2026-05-02', 1000, 'MYR', '1', 1000, 'MYR', 'cat-food',
+      'Food & Drinks', 'cash', '${payer}', 'personal', '${JSON.stringify(shares)}')`
+
+  it("does not let a guest take over a signed-in member's name", async () => {
+    await as(OWNER, `insert into public.trips (id, name, start_date, end_date, base_currency)
+      values ('${TRIP8}', 'Hanoi', '2026-05-01', '2026-05-07', 'MYR')`)
+    await as(OWNER, `insert into public.travellers (id, trip_id, display_name, user_id) values
+      ('${T_OWNER}', '${TRIP8}', 'Kean', '${OWNER}'), ('${T_FRIEND}', '${TRIP8}', 'Lee', null), ('${T_GUEST}', '${TRIP8}', 'Guest', null)`)
+    const [invite] = await as<{ token: string }>(OWNER, `insert into public.trip_invites (trip_id) values ('${TRIP8}') returning token`)
+    const join = (user: string, traveller: string) => as(user, `select public.accept_invite($1, $2, null)`, [invite!.token, traveller])
+
+    await join(FRIEND, T_FRIEND) // FRIEND signed in with an account
+    await expect(join(GUESTS[3]!, T_FRIEND)).rejects.toThrow(/signed-in member/)
+    expect(await as(OWNER, `select user_id from public.travellers where id = '${T_FRIEND}'`)).toEqual([{ user_id: FRIEND }])
+    // The same person can still pick their own name again, and guests can still move between phones.
+    await join(FRIEND, T_FRIEND)
+    await join(GUESTS[3]!, T_GUEST)
+    await join(GUESTS[0]!, T_GUEST)
+    expect(await as(OWNER, `select user_id from public.travellers where id = '${T_GUEST}'`)).toEqual([{ user_id: GUESTS[0] }])
+  })
+
+  it('requires the payer and the split to be on the same trip as the expense', async () => {
+    const good = '60000000-0000-4000-8000-000000000001'
+    await as(OWNER, expenseOn(good, T_OWNER, share(T_OWNER)))
+    // ME_T belongs to another trip.
+    await expect(as(OWNER, expenseOn('60000000-0000-4000-8000-000000000002', ME_T, share(T_OWNER)))).rejects.toThrow(/payer must be on this trip/)
+    await expect(as(OWNER, expenseOn('60000000-0000-4000-8000-000000000003', T_OWNER, share(ME_T)))).rejects.toThrow(/split must be on this trip/)
+    await expect(as(OWNER, `update public.expenses set payer_traveller_id = '${ME_T}' where id = '${good}'`)).rejects.toThrow(/payer must be on this trip/)
   })
 })

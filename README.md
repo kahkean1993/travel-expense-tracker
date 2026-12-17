@@ -118,6 +118,7 @@ You need a free [Supabase](https://supabase.com) account. The dashboard changes 
    2. [`supabase/migrations/20261022000000_join_by_name.sql`](supabase/migrations/20261022000000_join_by_name.sql): lets friends join with just a name.
    3. [`supabase/migrations/20261023000000_settlements.sql`](supabase/migrations/20261023000000_settlements.sql): recorded settlement payments, "added by" tracking, and locking of completed trips.
    4. [`supabase/migrations/20261024000000_extras.sql`](supabase/migrations/20261024000000_extras.sql): budgets per category, payments in other currencies, and receipt photos (a private Storage bucket).
+   5. [`supabase/migrations/20261025000000_review_fixes.sql`](supabase/migrations/20261025000000_review_fixes.sql): signed-in members' names can't be taken over, a lock on the member limit, and expenses must use people from their own trip.
 
    Supabase's security advisor may flag the `SECURITY DEFINER` functions; they are intentional (they let invites add members) and each one checks the caller.
 3. **Allow the app's address for sign-in links.** Under **Authentication → URL Configuration**:
@@ -204,7 +205,7 @@ The schema lives in `src/db/schema.ts` (`DB_SCHEMA_VERSION = 2`; version 2 added
 
 ## Testing
 
-`npm test` runs 184 tests covering:
+`npm test` runs 186 tests covering:
 
 - money: precision, parsing and validation, conversion direction, half-up rounding, tiny amounts, mixed currencies, formatting
 - splitting: equal and weighted remainders, custom amount validation, personal expenses, the payer's own share, balances summing to zero, and randomised settlement checks

@@ -233,6 +233,10 @@ function RestoreCard() {
           restore fails, nothing is changed.
         </p>
         <p className="mt-2">
+          <strong>Receipt photos on this device will be deleted too.</strong> Backups don’t include photos, so they can’t be
+          restored. Photos on shared trips can be downloaded again from the cloud.
+        </p>
+        <p className="mt-2">
           Not sure? Cancel and use “Download backup” first so you can go back.
         </p>
       </ConfirmDialog>
